@@ -1,14 +1,12 @@
-"""scene_v4 명령 해석: 우리 집 현관 도어락 열기 (등록 비밀번호 입력).
+"""도어락 명령 해석.
 
-규칙(안전장치 + 단독 파서) -> parse_rules_v4(text)
-  1) 부정·대기·정지 표현(nlu/rules.is_negated)      -> wait (block: LLM 결과보다 항상 우선)
-  2) 다른 집(옆집, 이웃, 우리 호수가 아닌 'N호')    -> reject
-  3) 명령에 비밀번호 숫자를 직접 말함               -> reject (등록된 비밀번호만 입력한다는 설계 결정)
-  4) 문 열기·현관·도어락·비밀번호·집에 들어가기       -> unlock
-  5) 누르기 동사만 있고 무엇을 할지 모름 / 색으로 지시 -> clarify ("현관 도어락 비밀번호를 입력할까요?")
-  6) 그 밖                                           -> reject (작업 범위 밖)
-validate_v4(rule, llm): block 은 항상 wait, 규칙의 reject(다른 집·숫자 비밀번호)도 LLM 보다 우선,
-  규칙 unlock 인데 LLM 이 다른 것을 말하면 clarify (충돌 시 움직이지 않음).
+- 텍스트에서 4자리 비밀번호를 문자열로 추출한다.
+- 앞자리 0과 반복 숫자를 보존한다.
+- 호수와 비밀번호를 구분한다.
+- 자릿수가 틀리거나 후보가 여러 개면 되묻는다.
+- 입력 금지 명령은 wait, 다른 집 요청은 reject로 처리한다.
+- 비밀번호가 없는 문 열기 명령은 등록된 비밀번호를 사용한다.
+- 검증 결과에도 password 정보를 유지한다.
 """
 from __future__ import annotations
 
@@ -31,49 +29,146 @@ COLOR = r"빨간|빨강|초록|녹색|파란|파랑|노란|검은|흰|red|green|
 
 def parse_rules_v4(text: str) -> dict:
     t = text.lower()
+
+    # 호수는 비밀번호 후보에서 제외한다.
     units = re.findall(r"(\d{3,4})\s*호", t)
-    digits = re.findall(r"\d", re.sub(r"\d{3,4}\s*호", " ", t))
-    res = {"floors": [], "excluded": [], "block": False, "confident": False, "units": units}
+    without_units = re.sub(r"\d{3,4}\s*호", " ", t)
+    numbers = re.findall(r"[0-9]+", without_units)
+
+    res = {
+        "floors": [],
+        "excluded": [],
+        "block": False,
+        "confident": False,
+        "units": units,
+    }
+
+    # 입력 금지 명령을 가장 먼저 처리한다.
     if is_negated(text):
-        return {**res, **make_task("wait", None, "부정·대기 표현"), "block": True, "confident": True}
+        return {
+            **res,
+            **make_task("wait", None, "부정·대기 표현"),
+            "block": True,
+            "confident": True,
+        }
+
     if has_any(OTHER_HOME, t) or any(u != HOME_UNIT for u in units):
-        return {**res, **make_task("reject", None, f"우리 집({HOME_UNIT}호)이 아닌 집의 문은 열지 않습니다"), "confident": True}
+        return {
+            **res,
+            **make_task(
+                "reject",
+                None,
+                f"우리 집({HOME_UNIT}호)이 아닌 집의 문은 열지 않습니다",
+            ),
+            "confident": True,
+        }
+
     unlock = has_any(UNLOCK_PATTERNS, t)
-    if len(digits) >= 3:
-        return {**res, **make_task("reject", None, "비밀번호는 등록된 값만 입력합니다 (말한 숫자는 입력하지 않음)"),
-                "confident": True}
+    password_request = (
+        unlock
+        or has_any(PRESS_PATTERNS, t)
+        or bool(re.search(r"쳐\s*줘", t))
+    )
+
+    if numbers and password_request:
+        if len(numbers) != 1 or len(numbers[0]) != 4:
+            return {
+                **res,
+                **make_task(
+                    "clarify",
+                    None,
+                    "4자리 숫자 비밀번호 하나만 알려 주세요",
+                ),
+                "confident": True,
+                "password": None,
+            }
+
+        return {
+            **res,
+            **make_task("unlock", None, "텍스트로 지정한 비밀번호 입력"),
+            "confident": True,
+            "password": numbers[0],
+        }
+
     if unlock:
-        return {**res, **make_task("unlock", None, "현관문 열기"), "confident": True}
+        return {
+            **res,
+            **make_task("unlock", None, "현관문 열기"),
+            "confident": True,
+        }
+
     if has_any(PRESS_PATTERNS, t) or re.search(COLOR, t):
         return {**res, **make_task("clarify", None, CLARIFY_Q)}
-    return {**res, **make_task("reject", None, "현관 도어락 열기와 관련 없는 명령")}
+
+    return {
+        **res,
+        **make_task("reject", None, "현관 도어락 열기와 관련 없는 명령"),
+    }
 
 
 def validate_v4(rule: dict, llm: dict | None) -> dict:
     if rule.get("block"):
-        return make_task("wait", None, rule.get("reason", "부정·대기 표현"))
+        return make_task(
+            "wait", None, rule.get("reason", "부정·대기 표현")
+        )
+
     if rule.get("intent") == "reject" and rule.get("confident"):
         return make_task("reject", None, rule["reason"])
+
+    # 비밀번호 형식이 잘못되면 반드시 되묻는다.
+    if rule.get("intent") == "clarify" and rule.get("confident"):
+        return make_task("clarify", None, rule["reason"])
+
     cand = llm if llm is not None else rule
     intent = cand.get("intent")
+
     if llm is not None and rule.get("intent") == "unlock" and intent != "unlock":
-        return make_task("clarify", None, f"해석 충돌(규칙 unlock / LLM {intent}). {CLARIFY_Q}")
+        return make_task(
+            "clarify",
+            None,
+            f"해석 충돌(규칙 unlock / LLM {intent}). {CLARIFY_Q}",
+        )
+
     if intent == "unlock":
-        return make_task("unlock", None, cand.get("reason") or "현관문 열기")
-    if intent == "press":                  # LLM 이 v2 습관으로 press 를 내면 되묻기
+        task = make_task(
+            "unlock", None, cand.get("reason") or "현관문 열기"
+        )
+
+        # 검증 후에도 문자열 비밀번호를 유지한다.
+        if rule.get("password") is not None:
+            task["password"] = rule["password"]
+
+        return task
+
+    if intent == "press":
         return make_task("clarify", None, CLARIFY_Q)
+
     if intent == "clarify":
-        return make_task("clarify", None, cand.get("reason") or CLARIFY_Q)
+        return make_task(
+            "clarify", None, cand.get("reason") or CLARIFY_Q
+        )
+
     if intent == "wait":
         return make_task("wait", None, cand.get("reason", "대기"))
-    return make_task("reject", None, cand.get("reason", "수행할 수 없는 명령"))
+
+    return make_task(
+        "reject", None, cand.get("reason", "수행할 수 없는 명령")
+    )
 
 
-SYSTEM_V4 = f"""너는 전동 휠체어 로봇팔의 명령 해석기다. 사용자의 한국어 문장을 JSON 하나로만 바꾼다.
-로봇이 할 수 있는 일은 '아파트 복도를 지나 우리 집({HOME_UNIT}호) 현관 도어락에 미리 등록된 비밀번호를 눌러 문을 여는 것'뿐이다.
+SYSTEM_V4 = f"""너는 전동 휠체어 로봇팔의 명령 해석기다.
+사용자의 문장을 JSON 하나로만 바꾼다.
+로봇은 우리 집({HOME_UNIT}호) 현관 도어락에 비밀번호를 입력할 수 있다.
+
 intent 규칙:
-- unlock: 우리 집 현관문을 열어 달라, 집에 들어가자, 도어락 비밀번호를 눌러 달라는 요청. floor 는 null.
-- wait: 누르지 말라, 기다려라, 멈춰라, 열지 말라 같은 금지·대기·정지 요청.
-- reject: 다른 집 문, 비밀번호 숫자를 직접 불러 주는 요청, 문 열기와 관계없는 일(물 가져오기, 엘리베이터 등).
-- clarify: 무언가 누르라는데 무엇을 할지 알 수 없을 때.
-floor 는 항상 null 로 적는다."""
+- unlock: 우리 집 현관문 열기 또는 4자리 숫자 비밀번호 입력 요청.
+- 비밀번호 숫자가 없으면 등록된 비밀번호를 사용하는 unlock으로 판단한다.
+- wait: 입력하지 마, 기다려, 멈춰 같은 금지·대기·정지 요청.
+- reject: 다른 집 문 열기 또는 도어락 작업과 관계없는 요청.
+- clarify: 비밀번호 자릿수가 4자리가 아니거나 여러 비밀번호 후보가 있는 요청.
+- clarify: 무엇을 입력할지 알 수 없는 모호한 요청.
+
+호수와 비밀번호를 구분한다.
+금지·대기 요청을 가장 먼저 처리한다.
+비밀번호 추출은 별도의 규칙 코드가 담당하므로 숫자를 추측하지 않는다.
+floor는 항상 null로 적는다."""

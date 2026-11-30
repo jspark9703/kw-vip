@@ -91,7 +91,7 @@ def detect_panel(cam: HeadCamera, data, rng=None, prior=None) -> dict:
     for q in np.nonzero(sizes >= MIN_PX)[0]:
         if q == 0:
             continue
-        sl = ndimage.find_objects(lab == q)[0]
+        sl = ndimage.find_objects((lab == q).astype(np.int32), max_label=1)[0]
         v2, u2 = np.nonzero(lab[sl] == q)
         v2, u2 = v2 + sl[0].start, u2 + sl[1].start
         Q = cam.backproject(data, v2, u2, depth)
