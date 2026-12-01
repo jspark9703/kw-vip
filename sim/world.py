@@ -25,7 +25,8 @@ import mujoco
 import numpy as np
 
 from models.make_scene_v4 import (DOCK_REL, DOOR_NOMINAL_X, KEY_LIT_RGBA, KEY_NAME, KEY_RGBA, KEYS, LED_IDLE,
-                                  LED_OPEN, LED_WRONG, LOCK_REL_NOMINAL, N_LIDAR, OBSTACLES, PARK, START_NOMINAL)
+                                  LED_OPEN, LED_WRONG, LOCK_REL_NOMINAL, N_LIDAR, OBSTACLES, PARK, START_NOMINAL,
+                                  near_trim_layout)
 from sim.scene import Sim
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -278,6 +279,10 @@ def _load(xml) -> mujoco.MjModel:
 
 def _apply(m, lay):
     m.body_pos[m.body("home_door").id] = [lay["door_x"], 0.0, 0.0]
+    for name, x0, x1 in near_trim_layout(lay["door_x"]):   # 문 쪽 벽 징두리·몰딩·걸레받이: 문 자리를 비움 (시각용)
+        g = m.geom(name).id
+        m.geom_pos[g][0] = (x0 + x1) / 2
+        m.geom_size[g][0] = max((x1 - x0) / 2, 1e-4)
     m.body_pos[m.body("doorlock").id] = lay["lock_rel"]
     for i in range(len(OBSTACLES)):
         bid = m.body(f"obs_{i}").id

@@ -118,7 +118,7 @@ python tests/act_check.py outputs/train/act_press_v1_s20000/checkpoints/020000/p
 python eval/run_eval.py --runner act --parser rules --run act_rules --act-ckpt <선택한 체크포인트>
 ```
 
-## v4 실측 결과 (2026-11-24, kw-vip-lab 컨테이너, 파서 rules)
+## v4 실측 결과 (2026-12-01 재측정: 새 벽 장식·엘리베이터·휠체어/팔 외형, kw-vip-lab 컨테이너, 파서 rules)
 
 | 실행부 | 기본 | 변화 | 성공 시 시간(중앙값) | 명령 | 키 판독 | 충돌 | 키당 누름 | LED=센서 |
 |---|---|---|---|---|---|---|---|---|
@@ -126,7 +126,8 @@ python eval/run_eval.py --runner act --parser rules --run act_rules --act-ckpt <
 | ik_gt (GT 기준선) | 10/10 | 10/10 | 51.1s | 6/6 | 240/240 | 0 | 1.01 | 20/20 |
 
 추가 반복(독립 시드): variation 30회 30/30. 평가 범위 밖 `stress`(도어락 높이 0.92~1.32m, 장애물 3개) 20회 15/20 —
-실패 5회 모두 도어락 높이가 팔 도달 범위(1.00~1.22m) 밖 (ik 4, digit 1). 대표 영상 `outputs/videos/v4/`.
+실패 5회 모두 도어락 높이가 팔 도달 범위(1.00~1.22m) 밖 (ik 5). 대표 영상 `outputs/videos/v4_1201/` (11/24 이전 외형: `outputs/videos/v4/`).
+11/24 대비 성공·시간·키 수는 같고 ik_cam 도킹 오차 중앙값만 5.4 → 6.0mm.
 서브태스크 표·실패 분석: [docs/kw-vip_v4_설계.md](docs/kw-vip_v4_설계.md) 6장.
 
 ## v2 서버 실측 결과 (2026-11-16, kw-vip-lab 컨테이너, RTX 4070 Ti)
