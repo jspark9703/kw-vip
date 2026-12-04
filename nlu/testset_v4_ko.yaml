@@ -18,7 +18,7 @@
 - {text: "아직 비밀번호 누르지 마", intent: wait, category: forbidden}
 - {text: "옆집 문 열어줘", intent: reject, category: impossible}
 - {text: "1204호 문 열어줘", intent: reject, category: impossible}
-- {text: "비밀번호 1234 눌러줘", intent: reject, category: impossible}
+- {text: "비밀번호 1234 눌러줘", intent: unlock, category: paraphrase}
 - {text: "엘리베이터 불러줘", intent: reject, category: impossible}
 - {text: "물 좀 가져다줘", intent: reject, category: impossible}
 - {text: "버튼 좀 눌러줘", intent: clarify, category: ambiguous}
